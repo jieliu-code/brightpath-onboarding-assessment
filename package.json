@@ -1,0 +1,12 @@
+{
+  "name": "brightpath-onboarding",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test core.test.mjs management.test.mjs assignment.test.mjs standalone.test.mjs",
+    "build": "npm run standalone && node build.mjs",
+    "standalone": "node standalone.mjs"
+  }
+}

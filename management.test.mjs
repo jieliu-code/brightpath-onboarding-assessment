@@ -1,0 +1,106 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+
+test('management dashboards scope attention and task filters and update after completion', async () => {
+  const handlers = {};
+  const root = { innerHTML: '' };
+  globalThis.document = {
+    querySelector(selector) { return selector === '#app' ? root : null; },
+    addEventListener(type, handler) { handlers[type] = handler; }
+  };
+  const data = new Map();
+  globalThis.localStorage = { getItem: key => data.get(key), setItem: (key, value) => data.set(key, value) };
+  await import('./app.mjs');
+  const html = () => root.innerHTML;
+  const click = (action, extra = {}) => handlers.click({ target: { closest: () => ({ dataset: { action, ...extra }, classList: { contains: () => false } }) } });
+  const role = value => handlers.change({ target: { id: 'role', value } });
+  assert.match(html(), /Onboarding dashboard/);
+  assert.match(html(), /All Employees/);
+  assert.match(html(), /Needs Attention/);
+  assert.match(html(), /Marcus Johnson/);
+  click('employee-view', { view: 'attention' });
+  assert.match(html(), /aria-selected="true"[^>]*>Needs Attention/);
+  assert.doesNotMatch(html(), /Marcus Johnson/);
+  click('employee-view', { view: 'all' });
+  assert.match(html(), /Marcus Johnson/);
+  role('Manager');
+  assert.match(html(), /Engineering dashboard/);
+  assert.doesNotMatch(html(), /Marcus Johnson|Priya Shah|Assign Onboarding|department-filter/);
+  let firstId = html().match(/<tr><td><strong>Emily Chen<\/strong>[\s\S]*?data-action="employee" data-id="([^"]+)"/)[1];
+  click('employee', { id: firstId });
+  assert.match(html(), /All Tasks/);
+  assert.match(html(), /Upcoming/);
+  click('task-filter', { filter: 'overdue' });
+  assert.match(html(), /data-filter="overdue" aria-pressed="true"/);
+  assert.doesNotMatch(html(), /Due [^<]* · <span class="late">Overdue<\/span><\/small><\/span><span class="badge green/);
+  click('task-filter', { filter: 'completed' });
+  assert.match(html(), /data-filter="completed" aria-pressed="true"/);
+  assert.doesNotMatch(html(), /<span class="badge gray">Not Started<\/span>/);
+  role('Employee');
+  const taskId = html().match(/data-action="task" data-id="([^"]+)"/)[1];
+  click('task', { id: taskId });
+  click('toggle-task', { id: taskId });
+  role('Manager');
+  click('employee', { id: firstId });
+  assert.match(html(), /Completed<\/span><strong>3<\/strong>/);
+});
+
+test('list tabs preserve filters and update counts when overdue work is completed', async () => {
+  const handlers = {}, root = { innerHTML: '' }, search = { focus() {}, setSelectionRange() {} };
+  globalThis.document = { querySelector: selector => selector === '#app' ? root : selector === '#search' ? search : null, addEventListener: (type, handler) => { handlers[type] = handler; } };
+  const tasks = [{id:'late',title:'Late task',due:'2000-01-01',done:false,milestone:'Day 1',checklistId:'c',checklistName:'Company',category:'Company-wide',priority:'Normal'}, {id:'later',title:'Later task',due:'2099-01-01',done:false,milestone:'Day 1',checklistId:'c',checklistName:'Company',category:'Company-wide',priority:'Normal'}];
+  const initial = {templates:[],employees:[{id:'e1',name:'Emily Example',title:'Engineer',department:'Engineering',manager:'David',start:'2020-01-01',tasks},{id:'e2',name:'Morgan Example',title:'Designer',department:'Design',manager:'Jordan',start:'2020-01-01',tasks:[{...tasks[1],id:'other'}]}]};
+  const data = new Map([['brightpath-v1',JSON.stringify(initial)]]);
+  globalThis.localStorage = { getItem:key=>data.get(key),setItem:(key,value)=>data.set(key,value) };
+  await import('./app.mjs?list-test');
+  const html=()=>root.innerHTML;
+  const click=(action,extra={})=>handlers.click({target:{closest:()=>({dataset:{action,...extra},classList:{contains:()=>false}})}});
+  const change=(id,value)=>handlers.change({target:{id,value}});
+  assert.match(html(), /aria-selected="true">All Employees <span>\(2\)/);
+  assert.match(html(), /Needs Attention <span class="late">\(1\)/);
+  change('department-filter','Design');
+  click('employee-view',{view:'attention'});
+  assert.match(html(), /No employees match your search or filters/);
+  click('employee-view',{view:'all'});
+  assert.match(html(), /Morgan Example/);
+  assert.doesNotMatch(html(), /Emily Example/);
+  change('department-filter','All departments');
+  handlers.input({target:{id:'search',value:'Emily',selectionStart:5}});
+  click('employee-view',{view:'attention'});
+  assert.match(html(), /value="Emily"/);
+  assert.match(html(), /Emily Example/);
+  click('employee-view',{view:'all'});
+  assert.match(html(), /value="Emily"/);
+  change('status-filter','Completed');
+  assert.match(html(), /No employees match your search or filters/);
+  click('employee-view',{view:'attention'});
+  assert.match(html(), /<option selected>Completed<\/option>/);
+  change('role','Manager');
+  assert.match(html(), /All Employees <span>\(1\)/);
+  assert.doesNotMatch(html(), /Morgan Example|department-filter|Assign Onboarding/);
+  change('role','Employee');
+  click('task',{id:'late'});
+  click('toggle-task',{id:'late'});
+  change('role','HR');
+  assert.match(html(), /Needs Attention <span class="">\(0\)/);
+  click('employee-view',{view:'attention'});
+  assert.match(html(), /No employees need attention/);
+  click('employee-view',{view:'all'});
+  assert.match(html(), /Emily Example/);
+});
+
+test('dashboard orders each list by its own priority and name in both management roles', async () => {
+  const handlers={},root={innerHTML:''}, overdue={due:'2000-01-01',done:false}, future={due:'2099-01-01',done:false};
+  const person=(name,start,tasks,department='Engineering')=>({id:name,name,title:'Engineer',department,start,manager:'David',tasks});
+  const employees=[person('Zoe','2026-01-01',[overdue]),person('Amy','2026-01-01',[overdue]),person('Beth','2027-01-01',[overdue,overdue]),person('Cal','2027-01-01',[overdue,overdue]),person('Marketing','2028-01-01',[future],'Marketing')];
+  globalThis.localStorage={getItem:()=>JSON.stringify({templates:[],employees}),setItem(){}};
+  globalThis.document={querySelector:s=>s==='#app'?root:null,addEventListener:(type,fn)=>{handlers[type]=fn}};
+  await import('./app.mjs?sort-test');
+  const rows=()=>[...root.innerHTML.matchAll(/<tr><td><strong>([^<]+)<\/strong>/g)].map(m=>m[1]);
+  const click=view=>handlers.click({target:{closest:()=>({dataset:{action:'employee-view',view},classList:{contains:()=>false}})}});
+  assert.deepEqual(rows(),['Marketing','Beth','Cal','Amy','Zoe']);
+  click('attention');assert.deepEqual(rows(),['Beth','Cal','Amy','Zoe']);
+  handlers.change({target:{id:'role',value:'Manager'}});
+  assert.deepEqual(rows(),['Beth','Cal','Amy','Zoe']);
+  click('attention');assert.deepEqual(rows(),['Beth','Cal','Amy','Zoe']);
+});

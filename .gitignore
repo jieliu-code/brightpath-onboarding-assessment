@@ -1,0 +1,21 @@
+# Dependencies and generated files
+node_modules/
+dist/
+coverage/
+*.log
+npm-debug.log*
+
+# Local environment and credentials
+.env
+.env.*
+!.env.example
+.dev.vars
+.dev.vars.*
+*.pem
+*.key
+
+# Operating system and editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
